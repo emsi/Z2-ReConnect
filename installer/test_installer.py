@@ -1,6 +1,6 @@
-"""Tests des Installers gegen ein simuliertes Geraet (kein Z2 noetig).
+"""Installer tests against a simulated device (no Z2 required).
 
-  python test_installer.py <original_dump.bin> <erwartetes_neues_abbild.bin> [<aeltere_ios_firmware.bin>]
+  python test_installer.py <original_dump.bin> <expected_new_image.bin> [<older_ios_firmware.bin>]
 """
 import hashlib, os, shutil, sys, tempfile
 import z2_installer as zi
@@ -10,7 +10,7 @@ OLD = open(sys.argv[3], "rb").read() if len(sys.argv) > 3 else None
 
 
 class Fake:
-    """Simuliert die DFU-Schnittstelle des Z2 samt Eigenheiten (dfuERROR nach Start, 0 Bytes vor Neustart)."""
+    """Simulate the Z2 DFU interface and its quirks (dfuERROR at startup, 0 bytes before restart)."""
     def __init__(self, flash, corrupt_block=None, die_after_reset=False):
         self.flash, self.corrupt, self.die = flash, corrupt_block, die_after_reset
         self.state, self.pending, self.fresh, self.present, self.writes, self.opened = 10, None, False, True, 0, False
@@ -57,7 +57,7 @@ class Inst(zi.Installer):
 zi.Installer = Inst
 
 g0, d0, b0 = run("check: original firmware", Fake(SRC), ["check"], [], 0, SRC, 0)
-res.append(g0 and len(b0) == 1 and open(os.path.join(d0, b0[0]), "rb").read() == SRC)   # Backup ist Pflicht
+res.append(g0 and len(b0) == 1 and open(os.path.join(d0, b0[0]), "rb").read() == SRC)   # A backup is mandatory
 res.append(run("check: already installed", Fake(DST), ["check"], [], 0, DST, 0)[0])
 other = SRC[:5000] + bytes([SRC[5000] ^ 0x10]) + SRC[5001:]
 res.append(run("check: unknown firmware -> refused", Fake(other), ["check"], [], 1, other, 0)[0])
@@ -66,7 +66,7 @@ g, d, b = run("install: good path", Fake(SRC), ["install"], ["I understand", "JA
 res.append(open(os.path.join(d, b[0]), "rb").read() == SRC)
 res.append(run("install: user says no", Fake(SRC), ["install"], ["I UNDERSTAND", "nein"], 1, SRC, 0)[0])
 g3, d3, b3 = run("install: disclaimer not accepted", Fake(SRC), ["install"], ["yes"], 1, SRC, 0)
-res.append(g3 and len(b3) == 1)                 # auch ohne Installation liegt das Backup vor
+res.append(g3 and len(b3) == 1)                 # The backup exists even without installation
 res.append(run("install: write corrupted -> auto restore", Fake(SRC, corrupt_block=700), ["install"], ["I UNDERSTAND", "JA"], 1, SRC, 2)[0])
 res.append(run("install: device gone after reset", Fake(SRC, die_after_reset=True), ["install"], ["I UNDERSTAND", "JA"], 1, DST, 1)[0])
 if OLD:

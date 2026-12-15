@@ -1,5 +1,5 @@
-# Baut den Installer fuer Windows und macOS (GitHub Actions). Ergebnis: Artefakte zum Herunterladen.
-# Startet nur von Hand: Reiter "Actions" -> "build" -> "Run workflow".
+# Build downloadable Windows and macOS installer artifacts with GitHub Actions.
+# Run manually from "Actions" -> "build" -> "Run workflow".
 name: build
 on: [workflow_dispatch]
 jobs:

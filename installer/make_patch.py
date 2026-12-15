@@ -1,10 +1,10 @@
-"""Erzeugt die Patch-Datei fuer den Installer (nur fuer den Entwickler).
+"""Generate the installer patch file (developer use only).
 
-  python make_patch.py <original_dump.bin> <neues_abbild.bin> <ausgabe.z2patch> "<Name>"
+  python make_patch.py <original_dump.bin> <new_image.bin> <output.z2patch> "<Name>"
 
-Die Patch-Datei enthaelt nur die Unterschiede: Kopier-Anweisungen (Offset, Laenge) auf den Dump, den
-jeder Nutzer aus seinem eigenen Z2 liest, und die neu hinzugekommenen Bytes. Die Original-Firmware
-selbst ist nicht enthalten.
+The patch contains only the differences. These consist of copy instructions (offset, length)
+for the dump each user reads from their own Z2, plus newly added bytes. The patch excludes
+the original firmware itself.
 """
 import hashlib, json, struct, sys, zlib
 
@@ -40,7 +40,7 @@ def main():
     out = b"Z2PATCH1" + struct.pack("<I", len(head)) + head + zlib.compress(bytes(body), 9)
     open(sys.argv[3], "wb").write(out)
     new = sum(len(o[1]) for o in ops if o[0] == "ins")
-    print("%d Anweisungen, %d neue Bytes, %d kopierte Bytes, Patch %d Bytes" % (len(ops), new, len(dst) - new, len(out)))
+    print("%d instructions, %d new bytes, %d copied bytes, patch size %d bytes" % (len(ops), new, len(dst) - new, len(out)))
     print(head.decode())
 
 

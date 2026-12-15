@@ -1,86 +1,86 @@
 """Z² Re:Connect – Installer (Windows, macOS, Linux).
 
-Bringt die Firmware Z² Re:Connect (Audio + USB-MIDI nach USB-Standard; getestet am iPad/iPhone) auf einen Native Instruments Traktor Kontrol Z2:
-  1. liest die Firmware aus dem angeschlossenen Z2 (Backup),
-  2. prueft, ob es genau eine Firmware ist, fuer die ein Patch gebaut und getestet wurde
-     (Original-Firmware 42 von Native Instruments oder eine aeltere Z² Re:Connect-Version),
-  3. baut daraus lokal die neue Firmware und prueft deren Pruefsumme,
-  4. schreibt sie, startet den Z2 neu und liest zur Kontrolle zurueck.
-Die Original-Firmware ist nicht Teil dieses Programms; sie kommt immer aus dem eigenen Geraet.
+Install Z² Re:Connect firmware (standard USB audio + USB-MIDI, tested on iPad/iPhone) on a Native Instruments Traktor Kontrol Z2.
+  1. Read the firmware from the connected Z2 (backup).
+  2. Check for an exact match to firmware for which a patch was built and tested
+     (original Native Instruments firmware 42 or an earlier Z² Re:Connect version).
+  3. Build the new firmware locally and verify its checksum.
+  4. Write the firmware, restart the Z2 and read it back for verification.
+The original firmware comes from your own device and is not included in this program.
 
-  z2_installer            Menue
-  z2_installer check      nur pruefen, es wird nichts geschrieben
-  z2_installer backup     Backup der aktuellen Firmware
-  z2_installer install    Z² Re:Connect installieren
-  z2_installer restore    ein Backup zurueckschreiben
-Ohne Befehl startet die grafische Oberflaeche; --cli zeigt stattdessen das Textmenue.
-Optionen: --lang de|en, --backup-dir <Ordner>, --no-intro, --cli
+  z2_installer            Menu
+  z2_installer check      Check only, nothing is written
+  z2_installer backup     Back up the current firmware
+  z2_installer install    Install Z² Re:Connect
+  z2_installer restore    Restore a backup
+With no command, the graphical interface opens. Use --cli for the text menu.
+Options include --lang de|en (default en), --backup-dir <folder>, --no-intro and --cli.
 """
-import glob, hashlib, json, locale, os, struct, sys, time, zlib
+import glob, hashlib, json, os, struct, sys, time, zlib
 
 import z2_updater_fw, z2_macronix
 
-VERSION = "0.9.0 Beta 5"               # fuenfter oeffentlicher Testlauf
+VERSION = "0.9.0 Beta 5"               # Fifth public test release
 PRODUCT = "Z² Re:Connect"
-FW_VERSION = "0.9.0 Beta 5"            # Beta 4 + Kopfhoerer im DVS-Betrieb: TRAKTOR-Taste an = nur USB 3/4 (Kern 0)
-FW_NAME = PRODUCT + " " + FW_VERSION   # Name der Firmware, die dieser Installer bringt
-NI42_SHA256 = "208c0767c06baa0b99bd0600ced536dbef336b0218af885cd58f71e228198b16"   # NI-Firmware 42 (Pruefsumme, keine Daten)
+FW_VERSION = "0.9.0 Beta 5"            # Beta 4 + headphones in DVS mode. TRAKTOR button on = USB 3/4 only (core 0)
+FW_NAME = PRODUCT + " " + FW_VERSION   # Name of the firmware supplied by this installer
+NI42_SHA256 = "208c0767c06baa0b99bd0600ced536dbef336b0218af885cd58f71e228198b16"   # NI firmware 42 (checksum only, no data)
 VID, PID_RUN, PID_DFU = 0x17CC, 0x1130, 0x1132
 XFER = 64
 MAX_IMAGE = 2 * 1024 * 1024
 STATE_IDLE, STATE_DNLOAD_IDLE, STATE_ERROR = 2, 5, 10
 
-# --- Zwischenschritt "Bridge" (Tester-Funktion, 26.11.2026). Nur aktiv, wenn die Bridge-Datei neben dem
-# Programm liegt (seit 03.12.2026 ins Windows-Programm eingebaut; vorher nur im Tester-Paket). Fuer Z2 mit Werks-Firmware und LEEREM Update-Platz:
-# die Bridge meldet Version 1, NIs Device Updater spielt dann Firmware 42 auf, danach laeuft der normale Weg.
-# Eigener Code (firmware/newfw/bridge, BRIDGE_STATUS.md), kein NI-Code, keine NI-Daten.
+# --- Intermediate bridge step (tester feature, 26.11.2026). Only active with the bridge file alongside the
+# program (bundled in the Windows program since 03.12.2026, previously only in the tester package). On Z2 units
+# with factory firmware and an EMPTY update slot, the bridge reported version 1 so NI's Device Updater could
+# install firmware 42 before the normal procedure. Project code only (firmware/newfw/bridge, BRIDGE_STATUS.md).
 BRIDGE_FILE = "z2rc_bridge.z2bridge"
-BRIDGE_SHA256 = "8fb01668890aee2fac89cb6fde9cf8c7f47887e23a521e0b8db6db95fab88c3b"   # Bridge v2, am Geraet erprobt 01.12.2026
-# (v1 war 1cbeedc0..., bcdDevice 0x0001: kennt den Macronix-Chip nicht und hat keinen Roh-Zugriff)
+BRIDGE_SHA256 = "8fb01668890aee2fac89cb6fde9cf8c7f47887e23a521e0b8db6db95fab88c3b"   # Bridge v2, tested on hardware on 01.12.2026
+# v1 was 1cbeedc0..., bcdDevice 0x0001. It lacks Macronix support and raw access.
 # Only this build is read back completely or written again. Any other bridge build (they only ever existed
 # on the developer's unit) is identified by its header block alone and never read further: 2ef5b85e hangs
-# EP0 after a complete read, 9d880032 cannot rewrite itself (BRIDGE_STATUS "Befund 1/2").
+# EP0 after a complete read, 9d880032 cannot rewrite itself (BRIDGE_STATUS "Finding 1/2").
 BRIDGE_HEAD_SHA256 = "2b19e65e129f37c0a3a2a6187ba69d1c69eacfc20e52a218c42e6457c7e021c7"   # its first UPLOAD block
 BRIDGE_BCD = 0x0002
 BRIDGE_BCD_OLD = (0x0001,)             # bridge v1: recognised, never written or read completely
-# --- Weg ohne NIs Updater-Programm (01.12.2026): Firmware 42 kommt aus der vom Nutzer selbst geladenen Datei von NIs
-# Device Updater 1.2.0 (z2_updater_fw.py, nur lokal gelesen), daraus entsteht Z2 Re:Connect, und die bekommt den Eintrag fuer den
-# Flash-Chip der spaeteren Platinen (Macronix MX25L8006E, z2_macronix.py). Die Bridge v2 schreibt das Ergebnis.
-VARIANT_SHA256 = "bd73a9118ec8c23ff1157d673507f3aeb05a465e9851e6b058dd49c40994ced2"   # Beta 5 mit Macronix-Eintrag (am Geraet erprobt 14.12.2026)
-# fruehere Varianten (Beta 2 am Geraet erprobt 01.12.2026, Beta 3 03.12.2026, Beta 4 08.12.2026): Update auf die Beta-5-Variante
+# --- Installation without running NI's updater (01.12.2026). Firmware 42 comes from the user's own download
+# of NI's Device Updater 1.2.0 (read locally by z2_updater_fw.py). The installer builds Z2 Re:Connect from it
+# and adds the flash chip entry for later boards (Macronix MX25L8006E, z2_macronix.py). Bridge v2 writes the result.
+VARIANT_SHA256 = "bd73a9118ec8c23ff1157d673507f3aeb05a465e9851e6b058dd49c40994ced2"   # Beta 5 with Macronix entry (tested on hardware on 14.12.2026)
+# Older variants (Beta 2 tested on 01.12.2026, Beta 3 on 03.12.2026, Beta 4 on 08.12.2026) update to the Beta 5 variant.
 OLD_VARIANTS = {"a75fc8a589c21fdef567d17cb109c03e96cc7225aead558332d23aea25172d27",
                 "74e52eb5b36f8a8b79b1b4378c10f053adb0fb747833b92a493e91fd0ece4e0a",
                 "f1a1862e7d1282d3295894128d3ca18fb653a7e389adcd5bf9f46b413d174bb2"}
 UPDATER_ENV = "Z2_DEVICE_UPDATER"
-# Roh-Zugriff der Bridge v2 (firmware/newfw/bridge/dfu/rawcmd.h): UPLOAD-Bloecke
+# Bridge v2 raw access (firmware/newfw/bridge/dfu/rawcmd.h) via UPLOAD blocks
 RAW_INFO, RAW_ARM, RAW_CLOSE, RAW_BANK0, RAW_READ0, RAW_KILL0 = 0xC7B0, 0xC7B8, 0xC7BF, 0xC7C0, 0xD000, 0xE000
 RAW_BANK_SIZE = 0x40000
-CHIP_ATMEL = 0x1F4401                  # AT25DF041A: der Chip der Geraete mit Werks-Firmware 30
+CHIP_ATMEL = 0x1F4401                  # AT25DF041A on devices with factory firmware 30
 CHIP_SIZE = {0x1F4401: 0x80000, 0xC22014: 0x100000}
-# Werks-Firmware 51 (neuere Platine): eigener Weg seit 02.12.2026. Der Installer liest das Werks-Abbild ueber die
-# Bridge aus dem Geraet selbst und baut daraus mit der Patch-Datei *.z2p51 die neue Firmware (Portierung auf 51).
-# Die 42er-Variante wird auf diesen Geraeten NICHT mehr geschrieben: Firmware 42 kennt die Einstellungs-Ablage des
-# Macronix-Chips nicht (firmware/fw51/PORT_FW51.md).
+# Factory firmware 51 (later board) has used a separate path since 02.12.2026. The installer reads the factory
+# image directly from the device via the bridge and builds the new firmware with a *.z2p51 patch (port to 51).
+# The 42 variant is NO LONGER written to these devices. Firmware 42 does not recognise the Macronix settings
+# layout (firmware/fw51/PORT_FW51.md).
 FW51_FACTORY_SHA256 = "e07d7c0d4f71835e27bdae760241ffcc7c1fddbc1f8bd4b4481bd15d5418ccbd"
 FW51_FACTORY_SIZE = 96100
-FW51_TARGET_SHA256 = "d7f234adf3af95dd0cccc6e52006800215150eb584f11496ae02646a5157d747"   # Beta 5 fuer Werks-Firmware 51
-# fruehere Fassungen fuer 51 (Beta 2 am Geraet erprobt 02.12.2026, Beta 3, Beta 4): Update ueber den normalen DFU-Weg mit *.z2p51
+FW51_TARGET_SHA256 = "d7f234adf3af95dd0cccc6e52006800215150eb584f11496ae02646a5157d747"   # Beta 5 for factory firmware 51
+# Earlier builds for 51 (Beta 2 tested on 02.12.2026, Beta 3, Beta 4) update via standard DFU with *.z2p51.
 FW51_OLD_TARGETS = {"785967ed99bb12fba088c0b1cab9428fb50e44cc4f03410507b654f720eeded9",
                     "3caacea3366deb53991552f40be3aca88d731dbad0e81a35e9a2459d2f163169",
                     "61d85dd7fab5f85beebe2310a8a23cf51fae59e97a027f35821482921372eb58"}
 FW51_PATCH_EXT = ".z2p51"
 FACTORY_BCD_FW51 = (0x0033,)
-FACTORY_BCD_OK = {0x001E: 30, 0x0033: 51}   # Werks-Firmware 30 und 51: an Geraeten erprobt (51 seit 2./3.12.2026)
-# Werks-Firmware 51 (neuere Platine, Flash-Chip Macronix MX25L8006E): seit Tester 2 (01.12.2026) mit eigenem
-# Bestaetigungswort und NUR mit der Device-Updater-Datei erlaubt. Auf einem solchen Geraet noch nie gelaufen.
-FACTORY_BCD_TESTER = {}                # (bis 2.12.2026: 51 nur mit Tester-Bestaetigungswort)
-# GESPERRT nach einem fehlgeschlagenen Tester-Bericht (28.11.2026): ein 51-Geraet blieb nach dem Zwischenschritt
-# haengen (alle LEDs an, kein Rueckweg). Bis die Ursache geklaert ist, wird auf diesen Versionen nichts geschrieben.
-FACTORY_BCD_BLOCKED = {}               # (28.11.-01.12.2026 war hier 51 gesperrt: Bridge v1 kannte den Chip nicht)
-TRIAL_QUERY = 0xC7A0                   # UPLOAD-Block: Probestart-Bericht der Bridge ("Z2PB", nichts aendert sich)
+FACTORY_BCD_OK = {0x001E: 30, 0x0033: 51}   # Factory firmware 30 and 51 tested on hardware (51 since 2–3 December 2026)
+# Tester 2 (01.12.2026) required a separate confirmation word and the Device Updater file for factory firmware
+# 51 (later board, Macronix MX25L8006E). At that time it had never run on such a device.
+FACTORY_BCD_TESTER = {}                # Until 02.12.2026, 51 required the tester confirmation word.
+# BLOCKED following a tester report on 28.11.2026. A firmware 51 device hung after the intermediate step
+# (all LEDs on, no way back). No writes to affected versions until the cause is understood.
+FACTORY_BCD_BLOCKED = {}               # 51 blocked 28.11.–01.12.2026 because bridge v1 lacked chip support.
+TRIAL_QUERY = 0xC7A0                   # Read-only bridge trial boot report ("Z2PB") via UPLOAD block
 BRIDGE_LOG = "Z2-ReConnect-Bridge-Protokoll.txt"
 
-# ----------------------------------------------------------------------------- Texte
+# ----------------------------------------------------------------------------- Messages
 T = {
     "title": (PRODUCT + " – Installer %s", PRODUCT + " – installer %s"),
     "menu": ("\n  1  Prüfen (es wird nichts auf den Z2 geschrieben, Backup automatisch)\n  2  Backup der aktuellen Firmware\n  3  " + PRODUCT + " installieren\n"
@@ -364,7 +364,7 @@ T = {
     "need_usb": ("Für macOS/Linux fehlt das Python-Paket 'pyusb' bzw. 'libusb-package' (pip install pyusb libusb-package).",
                  "On macOS/Linux the Python packages 'pyusb' and 'libusb-package' are required (pip install pyusb libusb-package)."),
 }
-# --- Texte des Zwischenschritts, Stand Tester 2 (01.12.2026): Weg mit der Device-Updater-Datei, Bridge v2
+# --- Intermediate step messages for Tester 2 (01.12.2026), using the Device Updater file and bridge v2
 T.update({
     "verdict_bridge": ("\nErgebnis: Dieser Z2 hat keine Firmware 42 im Speicher. Mit dem ZWISCHENSCHRITT geht "
                        "es trotzdem: Der Installer spielt eine kleine Bridge-Firmware auf und danach über sie %s. Dafür "
@@ -415,7 +415,7 @@ T.update({
                         "Type %s to continue (anything else cancels): "),
 })
 
-# --- Normaler Installer seit 03.12.2026: Bridge im Programm, nur unter Windows
+# --- The standard installer has included the bridge since 03.12.2026 (Windows only).
 T.update({
     "verdict_bridge_nofile": (
         ("\nErgebnis: Dieser Z2 läuft noch mit seiner Werks-Firmware (30 oder 51). Für diese Geräte braucht der Installer "
@@ -432,7 +432,7 @@ T.update({
          "Please download the package again and extract it completely. Nothing is written.")),
 })
 
-# --- Texte fuer Geraete mit Werks-Firmware 51, Stand 02.12.2026: eigene Portierung, keine Updater-Datei
+# --- Messages for factory firmware 51 as of 02.12.2026, a separate port without an updater file
 T.update({
     "c_fw51": ("Patch-Datei für Werks-Firmware 51 liegt bei", "Patch file for factory firmware 51 is present"),
     "netmode_on": ("\nIn den gespeicherten Einstellungen dieses Z2 ist NIs versteckter Netzwerk-Modus eingeschaltet (oder war es "
@@ -526,7 +526,7 @@ T.update({
                         "Type %s to continue (anything else cancels): "),
 })
 
-LANG = 0
+LANG = 1
 
 # Shown in English before every installation, whatever language is set. Only "I UNDERSTAND" continues.
 DISCLAIMER = """
@@ -573,7 +573,7 @@ DISCLAIMER_WORD = "I UNDERSTAND"
 
 
 def disclaimer_text():
-    """Der Hinweis in der gewaehlten Sprache (LANG 0 = Deutsch)."""
+    """Return the notice in the selected language (LANG 0 = German)."""
     return DISCLAIMER_DE if LANG == 0 else DISCLAIMER
 
 
@@ -599,7 +599,7 @@ def load_patch(path):
 
 
 def apply_patch(head, body, src):
-    """Baut das Ziel-Abbild. Gibt None zurueck, wenn Quelle oder Ergebnis nicht exakt passen."""
+    """Build the target image. Return None if the source or result does not match exactly."""
     if len(src) != head["source_size"] or hashlib.sha256(src).hexdigest() != head["source_sha256"]: return None
     out, i = bytearray(), 0
     while i < len(body):
@@ -622,7 +622,7 @@ def _here():
 
 
 def find_patches():
-    """Alle Patch-Dateien des ersten Ordners, der welche hat. Alle muessen dasselbe Ziel-Abbild bauen."""
+    """Load all patches in the first directory containing any. They must all build the same target image."""
     for d in _here():
         ps = sorted(glob.glob(os.path.join(d, "*.z2patch")))
         if ps:
@@ -633,7 +633,7 @@ def find_patches():
 
 
 def find_fw51_patch():
-    """(Kopf, Rumpf) der Patch-Datei fuer Werks-Firmware 51 oder None. Nur die Datei mit genau den erwarteten Pruefsummen."""
+    """Return the factory firmware 51 patch (header, body) only for the expected checksums, otherwise None."""
     for d in _here():
         if not d: continue
         for p in sorted(glob.glob(os.path.join(d, "*" + FW51_PATCH_EXT))):
@@ -646,8 +646,8 @@ def find_fw51_patch():
 
 
 def find_fw51_updates():
-    """Patch-Dateien fuer 51-Geraete, auf denen schon eine fruehere Z2-Re:Connect-Fassung fuer 51 laeuft:
-    [(Kopf, Rumpf)], nur mit Quelle in FW51_OLD_TARGETS und Ziel FW51_TARGET_SHA256."""
+    """Find patches for firmware 51 devices already running an earlier Z2-Re:Connect build for 51.
+    Return (header, body) pairs only for sources in FW51_OLD_TARGETS and target FW51_TARGET_SHA256."""
     out = []
     for d in _here():
         if not d: continue
@@ -668,8 +668,8 @@ def find_file(name):
 
 
 def default_updater_places():
-    """Wo die Datei von NIs Device Updater 1.2.0 ueblicherweise liegt (vom Nutzer selbst geladen): neben dem
-    Programm, in Downloads und auf dem Schreibtisch, als ZIP oder entpackt. Es wird nur gelesen."""
+    """Look for the user's own NI Device Updater 1.2.0 download beside the program, in Downloads
+    and on the desktop, as a ZIP or extracted. Read-only."""
     home = os.path.expanduser("~")
     out = []
     for d in list(_here()) + [os.getcwd(), os.path.join(home, "Downloads"), os.path.join(home, "Desktop")]:
@@ -681,7 +681,7 @@ def default_updater_places():
 
 
 def load_intro_frames():
-    """intro.frames: b"Z2FRAMES", Anzahl, Bilddauer in ms, dann je Bild Laenge + PNG. Rueckgabe (pngs, ms) oder None."""
+    """Read intro.frames (b"Z2FRAMES", count, duration in ms, length + PNG per frame). Return (pngs, ms) or None."""
     p = find_file("intro.frames")
     if not p: return None
     raw = open(p, "rb").read()
@@ -698,7 +698,7 @@ _REV = bytes(int("{:08b}".format(b)[::-1], 2) for b in range(256))
 
 
 def image_problems(img):
-    """Pruefungen am Abbild selbst (XMOS-Upgrade-Abbild, jedes Byte bit-gespiegelt)."""
+    """Check the image itself (XMOS upgrade image with the bits of each byte reversed)."""
     if len(img) < 64 or len(img) > MAX_IMAGE: return "size %d" % len(img)
     if len(img) % XFER: return "length not a multiple of %d" % XFER
     plain = bytes(_REV[b] for b in img[:16])
@@ -710,9 +710,9 @@ def image_problems(img):
     return None
 
 
-# ----------------------------------------------------------------------------- Geraete-Zugriff
+# ----------------------------------------------------------------------------- Device access
 class WinBackend:
-    """Windows: ueber den installierten NI-Treiber (Geraete-IOCTLs)."""
+    """Use the installed NI driver on Windows via device IOCTLs."""
     I_INFO, I_DNLOAD, I_UPLOAD, I_GETSTATUS, I_CLRSTATUS, I_GETSTATE, I_RESET, I_GETDESC = \
         0x80862400, 0x80862408, 0x8086240C, 0x80862410, 0x80862414, 0x80862418, 0x80862424, 0x80892004
 
@@ -792,7 +792,7 @@ class WinBackend:
 
 
 class UsbBackend:
-    """macOS / Linux: USB-DFU-Anfragen direkt ueber libusb (pyusb)."""
+    """Send USB DFU requests directly via libusb (pyusb) on macOS and Linux."""
     def __init__(self):
         try:
             import usb.core, usb.util
@@ -864,17 +864,17 @@ def make_backend():
     return WinBackend() if sys.platform == "win32" else UsbBackend()
 
 
-# ----------------------------------------------------------------------------- Ablauf
+# ----------------------------------------------------------------------------- Workflow
 class Installer:
     def __init__(self, backend, backup_dir, ask=input, sleep=time.sleep):
         self.b, self.backup_dir, self.ask, self.sleep = backend, backup_dir, ask, sleep
-        self.on_progress = None                   # GUI: Fortschritt 0..100 beim Schreiben
+        self.on_progress = None                   # GUI write progress from 0 to 100
         self.last_backup = None
         self.patches = find_patches()
         self.target_sha = self.patches[0][0]["target_sha256"]
-        self.updater_path = os.environ.get(UPDATER_ENV) or None   # NIs Device Updater (Datei des Nutzers), sonst Suche
+        self.updater_path = os.environ.get(UPDATER_ENV) or None   # User's own NI Device Updater file, otherwise search for it
 
-    # --- Geraet
+    # --- Device
     def connect(self):
         try:
             info = self.b.open()
@@ -890,7 +890,7 @@ class Installer:
         return info
 
     def _note(self, msg):
-        """Diagnose-Zeile (geht bei leerer Firmware in Z2-ReConnect-Diagnose.txt im Backup-Ordner)."""
+        """Record a diagnostic line for Z2-ReConnect-Diagnose.txt in the backup folder if the firmware is empty."""
         if not hasattr(self, "diag"): self.diag = []
         self.diag.append(msg)
         print("[diag] " + msg, file=sys.stderr, flush=True)
@@ -904,7 +904,7 @@ class Installer:
             pass
 
     def _idle(self):
-        """Bringt die DFU-Schnittstelle in den Ruhezustand (nach dem Start steht sie oft auf dfuERROR)."""
+        """Return the DFU interface to idle. It often starts in dfuERROR."""
         for _ in range(5):
             try: st = self.b.get_state()
             except OSError as e: st = STATE_ERROR; self._note("get_state: %s" % e)
@@ -931,9 +931,9 @@ class Installer:
         return bytes(data)
 
     def read_firmware(self, passes=2, allow_empty=False):
-        """Liest die Firmware; direkt nach dem Start liefert der Z2 manchmal 0 Bytes, dann nochmal versuchen.
-        allow_empty: bei einer fuer den Zwischenschritt freigegebenen Werks-Version ist "leer" ein gueltiges
-        Ergebnis - aber nur, wenn ALLE Durchgaenge mit allen Wiederholungen leer sind (sonst Fehler)."""
+        """Read the firmware. Retry when the Z2 returns 0 bytes just after startup.
+        For factory versions approved for the intermediate step, allow_empty accepts an empty result
+        only if ALL passes and retries are empty. Otherwise report an error."""
         got = []
         for n in range(passes):
             say("reading", n + 1)
@@ -964,18 +964,18 @@ class Installer:
         return got[0]
 
     def classify(self, img):
-        """target: neue Firmware schon drin · source: NI-Firmware 42 · older: aeltere Z² Re:Connect-Version · unknown"""
+        """target = already installed · source = NI firmware 42 · older = earlier Z² Re:Connect version · unknown"""
         sha = hashlib.sha256(img).hexdigest()
-        if sha in (self.target_sha, VARIANT_SHA256, FW51_TARGET_SHA256): return "target"   # VARIANT: mit Macronix-Eintrag; FW51: Portierung
-        if sha in FW51_OLD_TARGETS:                      # 51-Geraet mit frueherer 51er-Fassung: nur mit *.z2p51
+        if sha in (self.target_sha, VARIANT_SHA256, FW51_TARGET_SHA256): return "target"   # VARIANT includes the Macronix entry. FW51 is the port.
+        if sha in FW51_OLD_TARGETS:                      # Earlier build for a firmware 51 device, update only via *.z2p51
             return "older" if any(h["source_sha256"] == sha for h, _ in find_fw51_updates()) else "unknown"
         for h, _ in self.patches:
             if sha == h["source_sha256"]: return "source" if sha == NI42_SHA256 else "older"
         return "unknown"
 
     def build(self, img):
-        """Neues Abbild fuer das Abbild im Geraet, immer in derselben Familie: 51er-Fassung bleibt 51er-Fassung,
-        Macronix-Variante bleibt Variante, sonst die normale Fassung auf Basis der Firmware 42. None: nicht moeglich."""
+        """Build a new image in the same family as the installed image (51, Macronix variant or standard 42).
+        Return None if this is impossible."""
         sha = hashlib.sha256(img).hexdigest()
         if sha in FW51_OLD_TARGETS:
             for h, body in find_fw51_updates():
@@ -986,18 +986,18 @@ class Installer:
         for h, body in self.patches:
             if sha == h["source_sha256"]:
                 new = apply_patch(h, body, img)
-                if sha in OLD_VARIANTS and new is not None:      # Variante: wieder mit Macronix-Eintrag
+                if sha in OLD_VARIANTS and new is not None:      # Retain the Macronix entry when updating a variant.
                     try: new, _info = z2_macronix.macronix_variant(new)
                     except ValueError: return None
                     if hashlib.sha256(new).hexdigest() != VARIANT_SHA256: return None
                 return new
         return None
 
-    # --- Pruefung
+    # --- Check
     def check(self, quiet_backup=False):
-        """Sicherheitspruefung. Schreibt nichts auf den Z2. Rueckgabe: (art, abbild, neues_abbild).
-        Die gelesene Firmware wird IMMER sofort als Backup gespeichert (Pflicht, nicht abschaltbar).
-        Klappt das nicht, bricht die Pruefung mit Fehler ab, und es kann nichts installiert werden."""
+        """Check compatibility without writing to the Z2. Return (kind, image, new_image).
+        ALWAYS save a backup of the firmware immediately after reading it. This cannot be disabled.
+        If the backup fails, stop the check with an error and prevent installation."""
         self.connect()
         if self.bcd == BRIDGE_BCD or self.bcd in BRIDGE_BCD_OLD:
             return self._check_bridge()
@@ -1050,7 +1050,7 @@ class Installer:
         self.connect()
         return self.save_backup(self.read_firmware())
 
-    # --- Schreiben
+    # --- Write
     def _wait(self, want, timeout):
         t0 = time.time()
         while True:
@@ -1062,7 +1062,7 @@ class Installer:
             self.sleep(max(st[1] | st[2] << 8 | st[3] << 16, 1) / 1000.0)
 
     def write(self, img):
-        """Schreibt ein Abbild. Der Werks-Bereich des Z2 wird dabei nie beruehrt."""
+        """Write an image without touching the factory area of the Z2."""
         if image_problems(img): raise Z2Error("image check failed: %s" % image_problems(img))
         self._idle()
         say("writing", len(img))
@@ -1070,8 +1070,8 @@ class Installer:
         for blk in range(n):
             self.b.dnload(blk, img[blk * XFER:(blk + 1) * XFER])
             if blk == 0 and getattr(self, "quirk_retry", False):
-                # NIs Werks-/42-Firmware: DNLOAD aus appIDLE -> dfuERROR (Status 0), es wurde NICHTS geschrieben.
-                # Genau einmal: CLRSTATUS (-> dfuIDLE) und Block 0 noch einmal. Jeder weitere Fehler bricht ab.
+                # NI factory/42 firmware can enter dfuERROR (status 0) on DNLOAD from appIDLE without writing anything.
+                # Issue CLRSTATUS (-> dfuIDLE) and retry block 0 exactly once. Abort on any further error.
                 st = self.b.get_status()
                 if st[0] == 0 and st[4] == STATE_ERROR:
                     self._note("dnload block 0: dfuERROR/status 0 (NI quirk) -> CLRSTATUS, retry once")
@@ -1132,7 +1132,7 @@ class Installer:
         if kind in ("bridge", "bridge_other"): return self.bridge_followup(kind, new)
         if kind == "target": return True
         if new is None: return False
-        backup_path = self.last_backup                  # von check() gespeichert
+        backup_path = self.last_backup                  # Saved by check()
         if not backup_path or not os.path.isfile(backup_path) or open(backup_path, "rb").read() != img:
             raise Z2Error("no valid backup - nothing written")
         if not self.accept_disclaimer():
@@ -1146,7 +1146,7 @@ class Installer:
             reachable = False
             try: reachable = self.b.count() == 1
             except OSError: pass
-            if not reachable:                      # nichts erreichbar: kein automatischer Versuch
+            if not reachable:                      # Device unreachable, skip automatic recovery.
                 say("backup_saved", backup_path); return False
         if good:
             say("verify_ok"); say("done"); return True
@@ -1160,10 +1160,10 @@ class Installer:
         say("restore_bad", backup_path)
         return False
 
-    # --- Zwischenschritt "Bridge"
+    # --- Intermediate bridge step
     def bridge_image(self):
-        """Die Bridge-Datei neben dem Programm, nur wenn ihre Pruefsumme genau stimmt (sonst None).
-        Nur unter Windows (NIs Treiber): der Weg mit libusb (macOS/Linux) ist noch nicht am Geraet erprobt."""
+        """Return the bridge file alongside the program only if its checksum matches exactly, otherwise None.
+        Windows with NI's driver only. The libusb path on macOS/Linux remains untested on hardware."""
         if not hasattr(self, "_bridge"):
             self._bridge = None
             p = find_file(BRIDGE_FILE) if sys.platform == "win32" else None
@@ -1174,7 +1174,7 @@ class Installer:
         return self._bridge
 
     def _log(self, msg):
-        """Protokoll des Zwischenschritts (ohne Seriennummer, ohne Firmware-Bytes) im Backup-Ordner."""
+        """Log bridge steps in the backup folder without the serial number or firmware bytes."""
         self._note(msg)
         try:
             os.makedirs(self.backup_dir, exist_ok=True)
@@ -1184,7 +1184,7 @@ class Installer:
             pass
 
     def bridge_query(self):
-        """Probestart-Bericht der Bridge (UPLOAD-Block TRIAL_QUERY, aendert nichts). None = keine Bridge."""
+        """Read the bridge trial boot report (UPLOAD block TRIAL_QUERY) without changes. None means no bridge."""
         self._idle()
         try:
             r = self.b.upload(TRIAL_QUERY)
@@ -1204,7 +1204,7 @@ class Installer:
         bimg = self.bridge_image()
         results = [("c_dev", True), ("c_empty_twice", True), ("c_factory_ver", True), ("c_bridge_file", bimg is not None)]
         if self.bcd in FACTORY_BCD_FW51:
-            # Werks-Firmware 51: die neue Firmware wird aus dem Werks-Abbild des Geraets gebaut, keine Updater-Datei
+            # For factory firmware 51, build from the device's own factory image without an updater file.
             p51 = find_fw51_patch()
             results.append(("c_fw51", p51 is not None))
             self._log("check: patch for factory firmware 51: %s" % ("present" if p51 else "MISSING"))
@@ -1222,7 +1222,7 @@ class Installer:
         if bimg is None:
             say("verdict_bridge_nofile"); return "unknown", b"", None
         if var is None and self.bcd not in FACTORY_BCD_OK:
-            # unerprobte Werks-Version (anderer Flash-Chip moeglich): nie ohne die fertige Firmware anfangen
+            # An untested factory build may use another flash chip. Require the finished firmware before starting.
             say("updater_hint"); say("verdict_need_updater"); return "unknown", b"", None
         if var is None: say("updater_hint")
         say("verdict_bridge")
@@ -1262,7 +1262,7 @@ class Installer:
         self._log("check: bridge running (%s), trial state %d starts %d/%d" % (kind, q["state"], q["starts"], q["max"]))
         if kind == "bridge_other": self._bsay("bridge_other_advice")
         elif find_fw51_patch() is not None:
-            self.fw51_target(quiet=True)                     # nur lesen: steht Werks-Firmware 51 im Geraet?
+            self.fw51_target(quiet=True)                     # Read-only check for factory firmware 51 on the device
         return kind, img, cur
 
     def _bsay(self, key):
@@ -1273,7 +1273,7 @@ class Installer:
         return " ".join(self._ask(prompt, key).strip().upper().split()) == word
 
     def install_bridge(self, bimg, junk=False):
-        """Schreibt die Bridge in den Update-Platz (leer oder unvollstaendig), prueft sie, erklaert den naechsten Schritt."""
+        """Write the bridge to an empty or incomplete update slot, verify it and explain the next step."""
         self.bridge_write_started, self.bridge_result = False, None
         if bimg is None or hashlib.sha256(bimg).hexdigest() != BRIDGE_SHA256:
             raise Z2Error("bridge file missing or wrong - nothing written")
@@ -1322,9 +1322,9 @@ class Installer:
         self._log("bridge installed and verified")
         return self.bridge_continue(q, confirmed=True)
 
-    # --- Bridge v2: Roh-Zugriff, Notbremse, Weiterweg ohne NIs Updater-Programm
+    # --- Bridge v2 raw access, emergency recovery and installation without running NI's updater
     def bridge_raw(self, block):
-        """Ein Roh-Befehl der Bridge v2 (Bericht "Z2RW"). None = keine Antwort (z. B. Bridge v1)."""
+        """Send a bridge v2 raw command ("Z2RW" report). None means no reply (e.g. bridge v1)."""
         r = self.b.upload(block)
         if len(r) != 32 or r[:4] != b"Z2RW":
             try: self.b.abort()
@@ -1346,7 +1346,7 @@ class Installer:
         return bytes(data)
 
     def _raw_read(self, addr, n):
-        """n Bytes ab addr ueber den Roh-Zugriff der Bridge (64-Byte-Einheiten). Nur lesen."""
+        """Read n bytes from addr via the bridge's raw access in 64-byte units. Read-only."""
         a0 = addr - addr % XFER
         data, bank = bytearray(), -1
         for a in range(a0, addr + n, XFER):
@@ -1360,8 +1360,8 @@ class Installer:
         return bytes(data[addr - a0:addr - a0 + n])
 
     def factory_from_flash(self):
-        """Das Werks-Abbild, ueber die Bridge aus dem Flash gelesen (zweimal, muss gleich sein). None, wenn der
-        Flash-Anfang nicht wie erwartet aussieht. Liest nur."""
+        """Read the factory image from flash twice through the bridge. Both reads must match.
+        Return None if the start of flash is unexpected. Read-only."""
         word = lambda b, i: int.from_bytes(bytes(_REV[x] for x in b[4 * i:4 * i + 4]), "little")
         self._idle()
         rep = self.bridge_raw(RAW_INFO)
@@ -1379,10 +1379,10 @@ class Installer:
         return img
 
     def stray_images(self):
-        """Der Startlader nimmt das LETZTE gueltige Abbild mit hoechster Version. Liegt hinter dem Update-Platz noch
-        eine Abbild-Marke (Rest eines frueheren Versuchs), koennte er die statt der neuen Firmware starten. Liest ueber
-        die Bridge von der Bridge bis zum Ende des Suchfensters und liefert die Adressen solcher Marken (leer = gut),
-        None wenn die Lage nicht verstanden wird. Liest nur."""
+        """The bootloader selects the LAST valid image with the highest version. A leftover image tag
+        past the update slot could make it boot a previous attempt. Read from the bridge to the end of
+        the search window via the bridge and return the addresses of such tags (an empty list is good).
+        Return None for an unknown layout. Read-only."""
         word = lambda b, i: int.from_bytes(bytes(_REV[x] for x in b[4 * i:4 * i + 4]), "little")
         bimg = self.bridge_image()
         if bimg is None: return None
@@ -1404,11 +1404,10 @@ class Installer:
         return [lo + a for a in range(end, len(data), 256) if data[a:a + 4] == tag]
 
     def network_mode(self):
-        """NIs versteckter Netzwerk-Modus (gespeichertes Einstellungsbit: Datensatz mit Kennung 0x11300001, Wort 8,
-        Bit 0) vertraegt sich nicht mit Z2 Re:Connect: NIs Code ueberschreibt dann den Speicher unseres Bausteins.
-        Liest ueber die Bridge die 64 KiB hinter dem Suchfenster (dort liegen die Einstellungen) und liefert
-        False = aus (kein Datensatz hat das Bit; auch: gar kein Datensatz = Werkszustand), True = in mindestens
-        einem Datensatz gesetzt, None = Lage nicht verstanden. Liest nur."""
+        """Check NI's hidden network mode (record tag 0x11300001, word 8, bit 0). In this mode NI's
+        code overwrites the Z2 Re:Connect module. Read the 64 KiB settings area beyond the search window
+        via the bridge. Return False if no record has the bit set (including factory defaults with no
+        records), True if at least one record has it set, or None for an unknown layout. Read-only."""
         word = lambda b, i: int.from_bytes(bytes(_REV[x] for x in b[4 * i:4 * i + 4]), "little")
         self._idle()
         rep = self.bridge_raw(RAW_INFO)
@@ -1423,14 +1422,14 @@ class Installer:
         return bool(on)
 
     def fw51_ready(self):
-        """True: dieses Geraet geht den 51er-Weg und die Patch-Datei liegt bei (fuer die Oberflaeche)."""
+        """Tell the GUI whether this device uses the firmware 51 path and its patch is present."""
         if find_fw51_patch() is None: return False
         return getattr(self, "bcd", None) in FACTORY_BCD_FW51 or getattr(self, "factory51", None) is True
 
     def fw51_target(self, quiet=False):
-        """(Abbild, Text): Z2 Re:Connect fuer Geraete mit Werks-Firmware 51, gebaut aus dem Werks-Abbild DIESES Geraets
-        (ueber die Bridge gelesen) und der Patch-Datei. (None, Grund) sonst. self.factory51: True/False/None(unbekannt).
-        Schreibt nichts."""
+        """Return (image, text) for Z2 Re:Connect built from THIS device's factory firmware 51
+        (read via the bridge) and the patch, otherwise (None, reason). self.factory51 is True, False
+        or None if unknown. No writes."""
         self.factory51 = None
         try:
             if not quiet: say("fw51_read")
@@ -1451,9 +1450,9 @@ class Installer:
         return img, "built from the unit's factory firmware 51"
 
     def bridge_switch_off(self, bimg):
-        """Notbremse: die Bridge loescht die 4 Marken-Bytes ihres eigenen Abbilds, danach startet wieder die
-        Werks-Firmware. Liest den ganzen Flash vorher zweimal und nachher einmal; genau 4 Byte duerfen sich aendern.
-        True = erledigt. Schreibt sonst nichts."""
+        """Emergency recovery. The bridge clears its own 4-byte image tag so the factory firmware boots again.
+        Read the entire flash twice before and once after. Exactly 4 bytes may change.
+        Return True on success. No other writes."""
         say("bridge_off_try")
         try:
             self._idle()
@@ -1491,8 +1490,8 @@ class Installer:
             self._log("switch-off FAILED: %s" % e); return False
 
     def variant_image(self):
-        """(Abbild, Quelle): Z2 Re:Connect mit Macronix-Eintrag, gebaut aus Firmware 42 in der Device-Updater-Datei des
-        Nutzers. (None, Grund), wenn keine passende Datei da ist. Liest nur lokal, schreibt nichts."""
+        """Return (image, source) for Z2 Re:Connect with the Macronix entry, built from firmware 42 in the
+        user's Device Updater file. Return (None, reason) if no file matches. Local reads only, no writes."""
         if getattr(self, "_variant_for", 0) == self.updater_path: return self._variant
         res = (None, "no Device Updater file found")
         for p in ([self.updater_path] if self.updater_path else default_updater_places()):
@@ -1511,8 +1510,8 @@ class Installer:
         return res
 
     def bridge_continue(self, q, confirmed=False):
-        """Die Bridge laeuft und ist geprueft. Mit Updater-Datei: die fertige Firmware direkt ueber die Bridge
-        schreiben. Ohne: Uebergabe an NIs Updater-Programm, aber nur beim Atmel-Chip (Firmware 42 kennt keinen anderen)."""
+        """The bridge is running and verified. With an updater file, write the firmware directly via the bridge.
+        Without one, hand off to NI's updater only on the Atmel chip (the only chip known to firmware 42)."""
         self.bridge_result = q
         rep = None
         try:
@@ -1526,8 +1525,8 @@ class Installer:
             var, why = self.fw51_target()
             if var is not None: route = "51"
         if route == "42" and (getattr(self, "factory51", None) is True or jedec != CHIP_ATMEL):
-            # Werks-Firmware 51 oder ein anderer Chip als der Atmel, aber keine passende Firmware: nichts schreiben,
-            # die 42er-Variante gehoert nicht auf diese Geraete. Bridge sauber abschalten.
+            # Factory firmware 51 or a non-Atmel chip with no matching firmware. Never write the 42 variant
+            # to these devices. Disable the bridge cleanly.
             self._log("no firmware for this unit (%s; flash chip %s): nothing written" % (why if var is None else "-", "%06x" % jedec if jedec else "unknown"))
             bimg = self.bridge_image()
             if bimg is not None and self.bridge_switch_off(bimg):
@@ -1584,7 +1583,7 @@ class Installer:
         return True
 
     def bridge_followup(self, kind, bimg):
-        """Die Bridge laeuft schon: Uebergabe-Text; viele Starts verbraucht -> neu aufspielen anbieten."""
+        """The bridge is already running. Explain the hand-off and offer a refresh after repeated boots."""
         self.bridge_write_started, self.bridge_result = False, None
         q = getattr(self, "bridge_trial", None) or {"starts": 0, "max": 3, "state": 0}
         if kind == "bridge_other":
@@ -1628,7 +1627,7 @@ class Installer:
         img = open(path, "rb").read()
         prob = image_problems(img)
         name = os.path.basename(path)
-        if prob is None and name.endswith(".z2backup") and "_" in name:      # Dateiname traegt die Pruefsumme
+        if prob is None and name.endswith(".z2backup") and "_" in name:      # The filename contains the checksum.
             if name[:-9].rsplit("_", 1)[1] != hashlib.sha256(img).hexdigest()[:12]: prob = "checksum"
         if prob:
             say("backup_corrupt", prob); return False
@@ -1636,7 +1635,7 @@ class Installer:
         current = self.read_firmware()
         if current == img:
             say("same_already"); return True
-        self.save_backup(current)                  # auch der Stand vor dem Zurueckschreiben wird gesichert
+        self.save_backup(current)                  # Also back up the state before restoring.
         if not self.confirm():
             say("cancel"); return False
         if self.write_and_verify(img):
@@ -1656,7 +1655,7 @@ def default_backup_dir():
 def main(argv=None, backend=None, ask=input):
     global LANG
     argv = list(sys.argv[1:] if argv is None else argv)
-    lang = (locale.getlocale()[0] or os.environ.get("LANG") or "en").lower()
+    lang = "en"
     backup_dir, interactive = default_backup_dir(), False
     intro = backend is None and "--no-intro" not in argv
     if "--no-intro" in argv: argv.remove("--no-intro")

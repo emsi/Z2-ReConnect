@@ -1,15 +1,15 @@
-"""Grafische Oberflaeche des Z² Re:Connect-Installers (tkinter, Windows/macOS/Linux).
+"""Graphical interface for the Z² Re:Connect installer (tkinter, Windows/macOS/Linux).
 
-Ein Assistent mit Schritten: Sprache -> Willkommen -> Hinweis (englisch, muss bestaetigt werden) -> Geraet pruefen -> Installieren -> Fertig.
-Die eigentliche Arbeit macht die getestete Klasse Installer aus z2_installer.py; sie laeuft in einem eigenen Thread,
-Ausgaben und Fortschritt kommen ueber eine Warteschlange zurueck in die Oberflaeche.
+Wizard steps are Language -> Welcome -> Notice (English, acceptance required) -> Check device -> Install -> Done.
+The tested Installer class from z2_installer.py does the work on a separate thread.
+A queue carries output and progress updates back to the user interface.
 """
 import os, queue, sys, threading
 
 try:
     import tkinter as tk
     from tkinter import ttk, filedialog
-except Exception:                                # kein tkinter: Aufrufer faellt auf das Textmenue zurueck
+except Exception:                                # Without tkinter the caller falls back to the text menu.
     tk = None
 
 BG, PANEL, LINE, TEXT, MUTE, ACC, OK, BAD = "#0c0e12", "#151922", "#262c38", "#eef1f6", "#9aa3b2", "#ff7a1a", "#3ccf7a", "#ff5a5a"
@@ -17,8 +17,8 @@ BG, PANEL, LINE, TEXT, MUTE, ACC, OK, BAD = "#0c0e12", "#151922", "#262c38", "#e
 G = {
     "steps": (["Sprache", "Willkommen", "Hinweis", "Gerät prüfen", "Installieren", "Fertig"],
               ["Language", "Welcome", "Notice", "Check device", "Install", "Done"]),
-    "lang_title": "Language  ·  Sprache",
-    "lang_sub": "Choose the language for the installer.\nWähle die Sprache für den Installer.",
+    "lang_title": ("Sprache", "Language"),
+    "lang_sub": ("Wähle die Sprache für den Installer.", "Choose the language for the installer."),
     "yes": ("Ja", "Yes"), "no": ("Nein", "No"), "ok": ("OK", "OK"),
     "adv_auto": ("Ein Backup der Firmware im Z2 wird bei jeder Prüfung automatisch gespeichert.",
                  "A backup of the firmware in the Z2 is saved automatically on every check."),
@@ -95,14 +95,14 @@ G = {
 }
 
 
-# macOS (Aqua) zeichnet tk.Button und tk.Checkbutton nativ und ignoriert dabei die Farben: helle Schrift auf
-# weissem Knopf waere unlesbar. Dort werden Knoepfe und das Haekchen deshalb aus Labels gebaut.
-# Z2_FLAT=1 erzwingt das auch auf anderen Systemen (zum Testen).
+# macOS (Aqua) renders tk.Button and tk.Checkbutton natively and ignores their colours. Light text
+# on a white button would be unreadable. Use labels for buttons and the checkbox on macOS.
+# Set Z2_FLAT=1 to force this behaviour on other systems for testing.
 FLAT = sys.platform == "darwin" or os.environ.get("Z2_FLAT") == "1"
 
 if tk is not None:
     class FlatButton(tk.Label):
-        """Label, das sich wie ein Knopf verhaelt: command, state normal/disabled, Hover-Farbe."""
+        """Label that behaves like a button, with a command, normal/disabled states and hover colour."""
         def __init__(self, master, command=None, activebackground=None, activeforeground=None, **kw):
             kw.pop("relief", None); kw.pop("bd", None)
             super().__init__(master, relief="flat", bd=0, **kw)
@@ -147,7 +147,7 @@ def available():
 
 
 class _QueueWriter:
-    """Ersetzt sys.stdout: alles, was der Installer ausgibt, landet im Protokollfeld."""
+    """Replace sys.stdout so all installer output appears in the log field."""
     def __init__(self, q): self.q = q
     def write(self, s):
         if s: self.q.put(("log", s))
@@ -179,7 +179,7 @@ class App:
         if intro: self._intro()
         else: self._show_main()
 
-    # ------------------------------------------------------------------ Grundgeruest
+    # ------------------------------------------------------------------ Layout
     def g(self, key):
         v = G[key]
         return v[self.L] if isinstance(v, tuple) else v
@@ -247,7 +247,7 @@ class App:
         self._relabel()
 
     def _relabel(self):
-        """Alle festen Beschriftungen in der gewaehlten Sprache."""
+        """Display all fixed labels in the selected language."""
         for i, name in enumerate(self.g("steps")):
             self.step_labels[i].configure(text="  %d   %s" % (i + 1, name))
         self.footer.configure(text=self.g("footer"))
@@ -256,12 +256,12 @@ class App:
 
     def set_lang(self, L):
         self.L = L
-        self.zi.LANG = L                            # auch die Meldungen des Installers im Protokoll
+        self.zi.LANG = L                            # Also use this language for installer messages in the log.
         self._relabel()
         self.show(1)
 
     def dialog(self, text, question=True):
-        """Eigene Ja/Nein- bzw. OK-Abfrage in der gewaehlten Sprache (die System-Dialoge waeren in der Systemsprache)."""
+        """Show a custom Yes/No or OK dialog in the selected language (native dialogs use the system language)."""
         top = tk.Toplevel(self.root, bg=BG)
         top.title(self.zi.PRODUCT)
         top.transient(self.root)
@@ -339,7 +339,7 @@ class App:
         except tk.TclError: pass
         self.show(0)
 
-    # ------------------------------------------------------------------ Seiten
+    # ------------------------------------------------------------------ Pages
     def clear(self):
         for w in self.body.winfo_children(): w.destroy()
 
@@ -410,7 +410,7 @@ class App:
         body = "\n".join(l for l in self.zi.disclaimer_text().strip("\n").splitlines() if not l.startswith("====")).strip()
         lines = [l.strip() for l in body.splitlines()]
         para, out = [], []
-        for l in lines:                             # Zeilen der Konsolenfassung zu Absaetzen zusammenfuegen
+        for l in lines:                             # Join lines from the console version into paragraphs.
             if not l: out.append(" ".join(para)); para = []; continue
             if l.startswith("- ") and para: out.append(" ".join(para)); para = []
             para.append(l)
@@ -420,7 +420,7 @@ class App:
         txt.tag_configure("h", font=self.F(12, "bold"), foreground=ACC)
         txt.configure(state="disabled")
         self.agree = tk.IntVar(value=1 if self.accepted else 0)
-        if FLAT:                                      # eigenes Haekchen aus einem Label (macOS)
+        if FLAT:                                      # Use a label as a custom checkbox on macOS.
             cb = tk.Label(self.body, font=self.F(10, "bold"), bg=BG, fg=TEXT, anchor="w", justify="left",
                           wraplength=540, cursor="hand2")
             def toggle(_=None):
@@ -486,7 +486,7 @@ class App:
             elif res == "target":
                 self.status.configure(text="✓  " + self.g("res_done") % self.zi.FW_NAME, fg=OK)
                 self.b_next.configure(state="normal", command=lambda: self.show(5))
-            elif res in ("factory_empty", "factory_junk"):     # Zwischenschritt (Tester-Funktion)
+            elif res in ("factory_empty", "factory_junk"):     # Intermediate step (tester feature)
                 key = "verdict_bridge" if res == "factory_empty" else "verdict_bridge_junk"
                 self.status.configure(text="✓  " + zi.t(key).strip(), fg=OK)
                 self.b_next.configure(state="normal")
@@ -644,7 +644,7 @@ class App:
         except Exception: pass
         self.root.destroy()
 
-    # ------------------------------------------------------------------ Erweitert
+    # ------------------------------------------------------------------ Advanced
     def advanced(self):
         if self.busy:
             self.dialog(self.g("busy"), question=False); return
@@ -667,7 +667,7 @@ class App:
         self._button(top, self.g("adv_folder"), lambda: go(self.open_folder)).pack(fill="x", padx=24, pady=(4, 20))
 
     def _task_page(self, title):
-        """Backup/Wiederherstellen laufen auf der Pruef-Seite mit eigenem Titel und Protokoll."""
+        """Run backup and restore on the check page with their own title and log."""
         self.page = 3
         self.clear()
         self.h1(title)
@@ -713,14 +713,14 @@ class App:
         except Exception:
             pass
 
-    # ------------------------------------------------------------------ Hintergrund-Arbeit
+    # ------------------------------------------------------------------ Background tasks
     def _installer(self):
         return self.zi.Installer(self.zi.make_backend(), self.backup_dir, make_gui_ask(self.zi, self))
 
     def start(self, work, done):
         self.busy = True
         self.b_adv.configure(state="disabled")
-        # while the worker runs, "Weiter" must not look clickable: grey + "Bitte warten ..." (Windows keeps the
+        # while the worker runs, "Next" must not look clickable: grey + "Please wait ..." (Windows keeps the
         # orange background of a disabled tk.Button, which looked active - tester feedback 26.11.2026)
         self._next_text = self.b_next.cget("text")
         self.b_next.configure(state="disabled", text=self.g("running"))
@@ -730,7 +730,7 @@ class App:
             res, err = None, None
             try:
                 res = work()
-            except Exception as e:              # Z2Error, OSError, alles andere: ins Protokoll
+            except Exception as e:              # Log Z2Error, OSError and all other exceptions.
                 err = e
                 self.q.put(("log", "\n%s\n" % self.zi.t("err", e)))
             self.q.put(("done", (done, res, err)))

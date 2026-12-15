@@ -1,4 +1,4 @@
-# Firmware von Native Instruments und alles, was direkt daraus entsteht, gehoert NICHT ins Repo.
+# Native Instruments firmware and anything derived directly from it must NOT go into this repository.
 *.bin
 *.elf
 *.dis

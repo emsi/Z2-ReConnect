@@ -17,25 +17,3 @@ Z2-Re:Connect (use the djay mapping on this one) and a device from NI's driver /
 djay). With the right one, all knobs and EQs work and the pads show the cue colours.
 
 Made and tested by a tester on macOS, thank you!
-
----
-
-# Controller-Editor-Vorlage: kein LED-Konflikt mit djay (Mac/Windows mit NI-Software)
-
-**Nur nötig, wenn auf demselben Computer wie djay NIs Software für den Z2 installiert ist** (Treiber, Controller
-Editor), zum Beispiel weil dort noch Traktor benutzt wird. Am iPad/iPhone braucht es das nicht.
-
-**Problem:** NIs Controller Editor spricht weiter mit dem Z2 und schaltet die LEDs selbst: Pads blinken beim Drücken
-orange, danach kommen die Cue-Farben von djay zurück.
-
-**Lösung:** `DJ Pro Clean Off.nckz2` im Controller Editor importieren (File → Import…) und für den Z2 auswählen. In
-dieser Vorlage sind die Bedienelemente abgeschaltet, der Controller Editor lässt die LEDs in Ruhe. Traktor benutzt keine
-Controller-Editor-Vorlagen und funktioniert weiter wie bisher. Rückgängig: die vorherige Vorlage wieder auswählen.
-
-Wer am Computer nur djay benutzt, kann stattdessen NIs Z2-Software mit Native Access entfernen.
-
-**Zwei Z2-MIDI-Geräte in djay?** Mit installierter NI-Software erscheint der Z2 zweimal: das USB-MIDI-Gerät von
-Z2-Re:Connect (dafür das djay-Mapping nutzen) und ein Gerät von NIs Treiber / Controller Editor (in djay ausschalten).
-Am richtigen funktionieren alle Regler und EQs, und die Pads zeigen die Cue-Farben.
-
-Erstellt und unter macOS getestet von einem Tester, danke!

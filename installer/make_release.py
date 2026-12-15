@@ -1,8 +1,8 @@
-"""Packt die Veroeffentlichung 0.9.0 Beta 5 nach release/ (vorher build_windows.ps1 und make_mac_app.py ausfuehren):
+"""Package release 0.9.0 Beta 5 in release/ (run build_windows.ps1 and make_mac_app.py first).
 
-  Z2-ReConnect-0.9.0-beta5-Windows.zip   Installer-EXE (mit Bridge), Schnellstart und Anleitung Pad-Ebenen (DE/EN), Kurzanleitung, Lizenzen
-  Z2-ReConnect-0.9.0-beta5-Mac.zip       Kopie aus dist_mac/ (App, Anleitung Pad-Ebenen, Kurzanleitung)
-  Z2-ReConnect-djay-Mapping-v10.zip       djay-Mapping, Belegungsbild (DE/EN), Schnellstart und Anleitung Pad-Ebenen (DE/EN), Kurzanleitung
+  Z2-ReConnect-0.9.0-beta5-Windows.zip   Installer EXE (with bridge), quick start and pad layer guides (DE/EN), brief instructions, licences
+  Z2-ReConnect-0.9.0-beta5-Mac.zip       Copy from dist_mac/ (app, pad layer guide, brief instructions)
+  Z2-ReConnect-djay-Mapping-v10.zip       djay mapping, control diagram (DE/EN), quick start and pad layer guides (DE/EN), brief instructions
 """
 import os, shutil, zipfile
 
@@ -14,29 +14,6 @@ OUT = "release"
 
 WIN_README = """Z² Re:Connect 0.9.0 Beta 5 – Windows
 ====================================
-
-DEUTSCH
-Neu in Beta 5: Kopfhörer im DVS-Betrieb. Ist eine TRAKTOR-Taste an, gibt der Z2 nur noch djays Kopfhörersignal aus
-und mischt den Master nicht mehr selbst dazu (bisher war der Master doppelt im Kopfhörer und schon auf 12 Uhr sehr
-laut). CUE MIX steuert dann djays Kopfhörer-Mix (djay-Mapping Version 10).
-Ein Z2 mit Beta 2, 3 oder 4 wird einfach aktualisiert (gleicher Ablauf).
-
-1. Z2 mit Netzteil per USB anschließen und einschalten. Der NI-Treiber für den Z2 muss installiert sein.
-   NIs Device Updater und Traktor geschlossen lassen.
-2. "Z2-ReConnect-Installer.exe" starten und den Schritten folgen. Vor dem Schreiben wird automatisch ein Backup
-   der aktuellen Firmware im Ordner Dokumente\\Z2-Firmware-Backup gespeichert.
-   Der Installer erkennt selbst, welche Firmware im Z2 ist:
-   - Firmware 42: direkter Weg.
-   - Werks-Firmware 51 (neuere Platine "REV 8"): Zwischenschritt über eine kleine Bridge-Firmware. Der Installer
-     liest die Werks-Firmware aus deinem Gerät und baut daraus Z² Re:Connect. NIs Updater wird nicht gebraucht.
-     Auf diesen Geräten NIE NIs Updater-Programm benutzen.
-   - Werks-Firmware 30: ebenfalls über die Bridge. Dafür bei Native Instruments den "Device Updater" (1.2.0 oder
-     1.7.0) herunterladen und die ZIP-Datei im Ordner Downloads lassen; der Installer liest daraus nur auf deinem
-     Rechner die Firmware 42.
-   Den Z2 während des Schreibens eingeschaltet und angeschlossen lassen.
-3. Das passende djay-Mapping (Version 10) gibt es als eigenes Paket "Z2-ReConnect-djay-Mapping".
-4. "Schnellstart.png" zeigt alles in 3 Schritten, "Anleitung Pad-Ebenen.png" die Pads und FLUX.
-Falls etwas schiefgeht: https://github.com/AdTurntables/Z2-ReConnect (Rettung im Ordner rescue).
 
 ENGLISH
 New in Beta 5: headphones in DVS mode. While a TRAKTOR button is on, the Z2 only outputs djay's headphone signal
@@ -66,31 +43,6 @@ THIRD_PARTY_NOTICES.txt: licences of the XMOS libraries inside the bridge firmwa
 
 DJAY_README = """Z² Re:Connect – djay Pro Mapping Version 10
 ============================================
-
-DEUTSCH
-Braucht einen Z2 mit der Firmware Z² Re:Connect 0.9.0 Beta 5 oder neuer und djay 6.
-Mit älterer Firmware (Beta 2 bis 4) bitte Mapping Version 9 nehmen (im Release von Beta 4).
-1. "Traktor Kontrol Z2.djayMidiMapping" aufs iPad kopieren (z. B. über die Dateien-App) und in djay öffnen bzw.
-   unter Einstellungen -> MIDI importieren. Ein älteres Z2-Mapping vorher entfernen.
-2. Audio-Einstellungen in djay (nötig, damit DVS funktioniert):
-   - Mixer-Modus: Intern
-   - Ausgabe: Traktor Kontrol Z2 Kanal 1-2
-   - Kopfhörer: Traktor Kontrol Z2 Kanal 3-4
-   - DVS-Eingang Deck 1: Traktor Kontrol Z2 Kanal 3-4, Deck 2: Traktor Kontrol Z2 Kanal 5-6
-   Am Mischpult die beiden oberen TRAKTOR-Tasten (A und B) einschalten, sie leuchten dann orange.
-   Danach DVS mit REL / INTL einschalten.
-3. Schnellstart: "Schnellstart.png". Belegung: "Belegung djay.png". Pads und FLUX: "Anleitung Pad-Ebenen.png".
-Neu in Version 10: CUE MIX steuert djays Kopfhörer-Mix (Cue / Master). Bei eingeschalteter TRAKTOR-Taste gibt der Z2
-ab Beta 5 nur djays Kopfhörersignal aus, es wird also nichts doppelt gemischt. PHONES, MASTER und BOOTH regelt weiter
-nur der Z2 selbst.
-Seit Version 9 (braucht djay 6): FLUX gehalten schaltet je Deck eine Pre-Trigger-Ebene für die Pads (Pre-Trigger Cue,
-Neural-Mix-Spuren per Pre-Trigger, Pre-Align), Ebene 4 mit Abschnitten (TrackSense) und Phrase Sync, SHIFT+FLUX = Slip,
-SHIFT+SNAP Automix, SHIFT+QUANT Crossfader FX, SHIFT+SETTINGS Transition Now, SHIFT+REL/INTL Filter FX.
-Mit djay 5 laufen die bisherigen Funktionen weiter, die neuen nicht. Version 8: Cue-Farben, Pegelanzeigen A/B.
-Am Computer mit installierter NI-Software für den Z2 erscheint der Z2 zweimal als MIDI-Gerät: das Mapping nur bei
-"Traktor Kontrol Z2" nutzen, nicht bei "Traktor Kontrol Z2 MIDI" (dort kein Mapping).
-Nur wenn am Computer neben djay NIs Z2-Software (Controller Editor) installiert ist und die LEDs orange blinken:
-"DJ Pro Clean Off.nckz2" im Controller Editor importieren (File -> Import...) und für den Z2 auswählen.
 
 ENGLISH
 Needs a Z2 running the Z² Re:Connect firmware 0.9.0 Beta 5 or newer, and djay 6.
@@ -134,7 +86,7 @@ def pack(name, items):
     with zipfile.ZipFile(out, "w") as z:
         for src, dst in items:
             add(z, name + "/" + dst, src if isinstance(src, bytes) else open(src, "rb").read())
-    print(out, os.path.getsize(out) // 1024, "KB,", len(items), "Dateien")
+    print(out, os.path.getsize(out) // 1024, "KB,", len(items), "files")
 
 
 os.makedirs(OUT, exist_ok=True)
@@ -146,7 +98,7 @@ pack("Z2-ReConnect-0.9.0-beta5-Windows",
       ("../rescue/THIRD_PARTY_NOTICES.txt" if os.path.isfile("../rescue/THIRD_PARTY_NOTICES.txt")
        else "../Z2-ReConnect-GitHub/rescue/THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt")])
 shutil.copyfile("dist_mac/Z2-ReConnect-0.9.0-beta5-Mac.zip", os.path.join(OUT, "Z2-ReConnect-0.9.0-beta5-Mac.zip"))
-print(os.path.join(OUT, "Z2-ReConnect-0.9.0-beta5-Mac.zip"), "kopiert")
+print(os.path.join(OUT, "Z2-ReConnect-0.9.0-beta5-Mac.zip"), "copied")
 pack("Z2-ReConnect-djay-Mapping-v10",
      [("../djay/Traktor Kontrol Z2.djayMidiMapping", "Traktor Kontrol Z2.djayMidiMapping"),
       ("../djay/controller-editor/DJ Pro Clean Off.nckz2", "DJ Pro Clean Off.nckz2"),

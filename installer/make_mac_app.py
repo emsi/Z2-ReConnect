@@ -1,14 +1,14 @@
-"""Baut die eigenstaendige Mac-App (ohne Python- oder Internet-Voraussetzung) als ZIP – laeuft unter Windows.
+"""Build the standalone Mac app ZIP on Windows. The app requires no Python installation or internet connection.
 
-Ergebnis: dist_mac/Z2-ReConnect-0.9.0-beta5-Mac.zip mit
-  "Z2 ReConnect Installer.app"   – enthaelt Python 3.12 (Apple Silicon + Intel), tkinter, pyusb und libusb
-  Schnellstart + Pad-Ebenen (DE/EN) – Bilder; das djay-Mapping ist ein eigenes Paket (make_release.py)
+The resulting dist_mac/Z2-ReConnect-0.9.0-beta5-Mac.zip contains
+  "Z2 ReConnect Installer.app"   – includes Python 3.12 (Apple Silicon + Intel), tkinter, pyusb and libusb
+  Quick start and pad layer diagrams (DE/EN). The djay mapping is a separate package (make_release.py).
   LIES MICH - READ ME (Mac).txt
 
-Die Bausteine liegen in mac_vendor/ (werden bei Bedarf geladen und per SHA-256 geprueft):
+Components are stored in mac_vendor/ (downloaded as needed and verified with SHA-256).
   * python-build-standalone 20261110, CPython 3.12.16, install_only_stripped (github.com/astral-sh/python-build-standalone)
-  * pyusb 1.3.1, libusb-package 1.0.30.1, importlib_resources 7.1.0 (libusb-package braucht es) (pypi.org)
-Symlinks aus dem Python-Archiv werden weggelassen (die App ruft bin/python3.12 direkt auf).
+  * pyusb 1.3.1, libusb-package 1.0.30.1, importlib_resources 7.1.0 (required by libusb-package) (pypi.org)
+Skip symlinks in the Python archive (the app calls bin/python3.12 directly).
 """
 import hashlib, io, os, struct, tarfile, urllib.request, zipfile
 
@@ -39,13 +39,13 @@ GUIDES = [("../grafik/z2_schnellstart.png", "Schnellstart.png"), ("../grafik/z2_
           ("../grafik/z2_ebenen.png", "Anleitung Pad-Ebenen.png"), ("../grafik/z2_ebenen_en.png", "Guide pad layers.png")]
 APP_FILES = ["z2_installer.py", "z2_gui.py", "z2_updater_fw.py", "z2_macronix.py", "intro.frames"]
 
-# Teile der Python-Distribution, die der Installer nicht braucht
+# Parts of the Python distribution the installer does not need
 DROP_PREFIX = ("python/include/", "python/share/", "python/lib/pkgconfig/", "python/lib/libpython3.12.dylib",
                "python/lib/python3.12/site-packages/", "python/lib/python3.12/config-3.12-darwin/")
 DROP_STDLIB = {"ensurepip", "idlelib", "lib2to3", "pydoc_data", "test", "turtledemo", "venv", "tkinter/test"}
 
 LAUNCHER = """#!/bin/sh
-# Z2 Re:Connect – startet den Installer mit dem mitgelieferten Python (Apple Silicon oder Intel).
+# Z2 Re:Connect – start the installer with the bundled Python (Apple Silicon or Intel).
 R="$(cd "$(dirname "$0")/../Resources" && pwd)"
 if [ "$(uname -m)" = "arm64" ]; then P="$R/python-arm64"; else P="$R/python-x86_64"; fi
 LOG="$HOME/Library/Logs/Z2-ReConnect-Installer.log"
@@ -67,37 +67,13 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleVersion</key><string>0.9.0b4</string>
   <key>LSMinimumSystemVersion</key><string>10.13</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSDocumentsFolderUsageDescription</key><string>Das Backup der Original-Firmware wird im Ordner Dokumente gespeichert. / The backup of the original firmware is saved in your Documents folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>The backup of the original firmware is saved in your Documents folder.</string>
 </dict>
 </plist>
 """
 
 README = """Z² Re:Connect 0.9.0 Beta 5 – macOS
 ==================================
-
-DEUTSCH
-Neu in Beta 5: Kopfhörer im DVS-Betrieb. Ist eine TRAKTOR-Taste an, gibt der Z2 nur noch djays Kopfhörersignal aus
-und mischt den Master nicht mehr selbst dazu (bisher war der Master doppelt im Kopfhörer und schon auf 12 Uhr sehr
-laut). CUE MIX steuert dann djays Kopfhörer-Mix (djay-Mapping Version 10).
-Ein Z2 mit Beta 2, 3 oder 4 wird einfach aktualisiert.
-Alles ist enthalten – es muss nichts zusätzlich installiert oder heruntergeladen werden.
-1. ZIP entpacken, Z2 mit Netzteil per USB anschließen.
-2. "Z2 ReConnect Installer" doppelklicken (am besten vorher in den Ordner "Programme" ziehen).
-3. Da die App nicht von Apple beglaubigt ist, blockiert macOS den ersten Start:
-   - macOS 15 und neuer: Meldung schließen, dann Systemeinstellungen -> Datenschutz & Sicherheit ->
-     ganz unten "Dennoch öffnen" klicken und bestätigen.
-   - Ältere macOS-Versionen: Rechtsklick auf die App -> Öffnen -> Öffnen.
-   Das ist nur beim ersten Start nötig.
-4. Fragt macOS nach Zugriff auf den Ordner "Dokumente": erlauben (dort landet das Backup).
-Das passende djay-Mapping (Version 10, für djay 6) gibt es als eigenes Paket "Z2-ReConnect-djay-Mapping".
-Die macOS-Version ist experimentell und noch ungetestet. Wenn möglich, bitte unter Windows installieren.
-Z2 mit Werks-Firmware 30 oder 51 (noch nie mit Firmware 42 aktualisiert): bitte den Windows-Installer
-benutzen, die Mac-App schreibt auf diesen Geräten nichts. Bei Werks-Firmware 51 NIE NIs Updater-Programm benutzen.
-djay am Mac mit installierter NI-Software für den Z2 (z. B. für Traktor): Der Z2 erscheint dann zweimal als
-MIDI-Gerät. Das djay-Mapping nur beim Z2-Re:Connect-Gerät nutzen (dort gehen alle Regler, die Pads zeigen die
-Cue-Farben), das andere in djay ausschalten. Blinken die Pads orange: Vorlage "DJ Pro Clean Off.nckz2" aus dem
-Mapping-Paket im Controller Editor importieren.
-Bei Problemen hilft die Protokolldatei: ~/Library/Logs/Z2-ReConnect-Installer.log
 
 ENGLISH
 New in Beta 5: headphones in DVS mode. While a TRAKTOR button is on, the Z2 only outputs djay's headphone signal
@@ -132,16 +108,16 @@ def vendor(name):
     path = os.path.join("mac_vendor", name)
     if not os.path.exists(path):
         os.makedirs("mac_vendor", exist_ok=True)
-        print("lade", name)
+        print("downloading", name)
         urllib.request.urlretrieve(url, path)
     data = open(path, "rb").read()
     if hashlib.sha256(data).hexdigest() != sha:
-        raise SystemExit("Pruefsumme falsch: " + path)
+        raise SystemExit("Checksum mismatch: " + path)
     return data
 
 
 def make_icns():
-    """App-Symbol aus dem letzten Intro-Bild (Z² auf dunklem, abgerundetem Quadrat), als PNG-basiertes .icns."""
+    """App icon from the last intro frame (Z² on a dark rounded square) as a PNG-based .icns file."""
     from PIL import Image, ImageDraw
     raw = open("intro.frames", "rb").read()
     n = struct.unpack_from("<I", raw, 8)[0]; o = 16
@@ -215,7 +191,7 @@ def main():
         for src, dst in GUIDES:
             add(z, NAME + "/" + dst, open(src, "rb").read()); count += 1
         add(z, NAME + "/LIES MICH - READ ME (Mac).txt", README.encode("utf-8")); count += 1
-    print(out, os.path.getsize(out) // 1024, "KB,", count, "Dateien")
+    print(out, os.path.getsize(out) // 1024, "KB,", count, "files")
 
 
 if __name__ == "__main__":

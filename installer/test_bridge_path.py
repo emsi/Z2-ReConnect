@@ -8,9 +8,9 @@ The simulated device ("World") models what was observed on the owner's Z2 on 25.
     goes to dfuERROR with status 0 and writes NOTHING (NI quirk), after CLRSTATUS it works;
   - the bridge (bcdDevice 0x0001): UPLOAD block 0xC7A0 = 16-byte trial report "Z2PB"; DNLOAD from appIDLE works;
     every start of an uncommitted bridge counts, the 4th deletes it (factory again) - the self-erase on the 4th
-    start is proven in host tests and xsim, NOT yet observed on the device (ANNAHME);
+    start is proven in host tests and xsim, NOT yet observed on the device (ASSUMPTION);
   - an incomplete slot (power loss while writing) is not bootable: the factory firmware runs and its UPLOAD
-    returns the incomplete bytes (derived from research/usb_dfu.md 6.3, ANNAHME);
+    returns the incomplete bytes (derived from research/usb_dfu.md 6.3, ASSUMPTION);
   - NI Device Updater (simulated): installs firmware 42 over the bridge;
   - firmware 42 / Beta 2 (bcdDevice 0x002A): like the existing installer tests.
 """
